@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>quiz.cpp — brain atrophy check</title>
+<style>
+  :root{
+    --bg-app:#141414;
+    --bg-editor:#1e1e1e;
+    --bg-panel:#181818;
+    --bg-tab-active:#1e1e1e;
+    --bg-tab-inactive:#252526;
+    --border:#33353a;
+    --text:#d4d4d4;
+    --text-dim:#7d8085;
+    --kw:#569cd6;
+    --str:#ce9178;
+    --num:#b5cea8;
+    --pp:#c586c0;
+    --fn:#dcdcaa;
+    --success:#4ec9b0;
+    --error:#f14c4c;
+    --statusbar:#0e5f9e;
+    --focus:#e2c08d;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:var(--bg-app);
+    color:var(--text);
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", "Fira Code", Consolas, "Courier New", monospace;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    padding:24px 12px;
+  }
+  .app{
+    width:100%;
+    max-width:760px;
+    background:var(--bg-editor);
+    border:1px solid var(--border);
+    border-radius:8px;
+    overflow:hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    display:flex;
+    flex-direction:column;
+  }
+
+  /* Title / tab bar */
+  .titlebar{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:10px 14px;
+    background:#2d2d2d;
+    border-bottom:1px solid var(--border);
+  }
+  .dots{ display:flex; gap:6px; flex-shrink:0; }
+  .dot{ width:10px; height:10px; border-radius:50%; }
+  .dot.r{ background:#ff5f56; } .dot.y{ background:#ffbd2e; } .dot.g{ background:#27c93f; }
+  .tab{
+    background:var(--bg-tab-active);
+    border:1px solid var(--border);
+    border-bottom:none;
+    padding:5px 12px;
+    border-radius:4px 4px 0 0;
+    font-size:12.5px;
+    color:var(--text);
+    display:flex; align-items:center; gap:8px;
+  }
+  .tab .cursor{
+    display:inline-block; width:7px; height:14px; background:var(--focus);
+    animation: blink 1s step-end infinite;
+  }
+  @keyframes blink{ 50%{ opacity:0; } }
+  .lang-badge{
+    margin-left:auto;
+    font-size:11px;
+    color:var(--text-dim);
+    letter-spacing:0.04em;
+  }
+
+  .breadcrumb{
+    padding:7px 16px;
+    font-size:12px;
+    color:var(--text-dim);
+    background:var(--bg-editor);
+    border-bottom:1px solid var(--border);
+  }
+  .breadcrumb b{ color:var(--text); font-weight:600; }
+
+  /* Editor pane */
+  .editor{
+    background:var(--bg-editor);
+    padding:16px 0;
+    font-size:14px;
+    line-height:1.65;
+    overflow-x:auto;
+  }
+  .line{ display:flex; padding:0 16px; white-space:pre; }
+  .line-no{
+    width:2.2em; flex-shrink:0; text-align:right; margin-right:1.4em;
+    color:#5a5d63; user-select:none;
+  }
+  .tok-kw{ color:var(--kw); }
+  .tok-str{ color:var(--str); }
+  .tok-num{ color:var(--num); }
+  .tok-pp{ color:var(--pp); }
+  .tok-fn{ color:var(--fn); }
+
+  /* Problems panel */
+  .panel-label{
+    padding:8px 16px 6px;
+    font-size:11px;
+    letter-spacing:0.08em;
+    color:var(--text-dim);
+    background:var(--bg-panel);
+    border-top:1px solid var(--border);
+    border-bottom:1px solid var(--border);
+  }
+  .options{ background:var(--bg-panel); padding:6px 0; }
+  .option{
+    display:flex;
+    align-items:flex-start;
+    gap:10px;
+    width:100%;
+    text-align:left;
+    background:transparent;
+    border:none;
+    color:var(--text);
+    font-family:inherit;
+    font-size:13.5px;
+    padding:9px 16px;
+    cursor:pointer;
+    border-left:3px solid transparent;
+  }
+  .option:hover:not(:disabled){ background:#232323; }
+  .option:focus-visible{ outline:2px solid var(--focus); outline-offset:-2px; }
+  .option .marker{
+    color:var(--text-dim); flex-shrink:0; width:1.4em;
+  }
+  .option:disabled{ cursor:default; }
+  .option.selected{ background:rgba(86,156,214,0.10); border-left-color:var(--kw); }
+  .option.selected .marker{ color:var(--kw); }
+  .option.correct{ background:rgba(78,201,176,0.12); border-left-color:var(--success); }
+  .option.correct .marker{ color:var(--success); }
+  .option.wrong{ background:rgba(241,76,76,0.10); border-left-color:var(--error); }
+  .option.wrong .marker{ color:var(--error); text-decoration:line-through; }
+
+  .explain{
+    padding:2px 16px 12px;
+    background:var(--bg-panel);
+    color:#6a9955;
+    font-size:12.5px;
+    line-height:1.6;
+  }
+
+  /* Terminal */
+  .terminal-label{
+    padding:8px 16px 6px;
+    font-size:11px;
+    letter-spacing:0.08em;
+    color:var(--text-dim);
+    background:#151515;
+    border-top:1px solid var(--border);
+  }
+  .terminal{
+    background:#0f0f0f;
+    padding:10px 16px 14px;
+    font-size:12.5px;
+    max-height:150px;
+    overflow-y:auto;
+  }
+  .term-line{ margin:2px 0; color:#c8c8c8; }
+  .term-line .prompt{ color:var(--success); }
+  .term-line.ok{ color:var(--success); }
+  .term-line.err{ color:var(--error); }
+  .next-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 16px 14px; background:#0f0f0f; }
+  .prev-btn{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid #5a5d63;
+    color:var(--text-dim);
+    padding:6px 14px;
+    border-radius:4px;
+    font-size:12.5px;
+    cursor:pointer;
+  }
+  .prev-btn:hover{ background:#1c1c1c; color:var(--text); }
+  .prev-btn:focus-visible{ outline:2px solid var(--focus); outline-offset:2px; }
+  .confirm-btn{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--kw);
+    color:var(--kw);
+    padding:6px 14px;
+    border-radius:4px;
+    font-size:12.5px;
+    cursor:pointer;
+    margin-left:auto;
+  }
+  .confirm-btn:hover{ background:rgba(86,156,214,0.12); }
+  .confirm-btn:focus-visible{ outline:2px solid var(--focus); outline-offset:2px; }
+  .next-btn{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--success);
+    color:var(--success);
+    padding:6px 14px;
+    border-radius:4px;
+    font-size:12.5px;
+    cursor:pointer;
+  }
+  .next-btn:hover{ background:rgba(78,201,176,0.12); }
+  .next-btn:focus-visible{ outline:2px solid var(--focus); outline-offset:2px; }
+
+  /* Status bar */
+  .statusbar{
+    background:var(--statusbar);
+    color:#fff;
+    font-size:11.5px;
+    display:flex;
+    justify-content:space-between;
+    padding:4px 14px;
+  }
+
+  /* Final summary */
+  .summary{ padding:28px 20px; text-align:center; background:var(--bg-editor); }
+  .summary .prompt-line{ color:var(--text-dim); font-size:13px; margin-bottom:14px; }
+  .summary .score{ font-size:42px; color:var(--success); font-weight:600; letter-spacing:-0.02em; }
+  .summary .rank{ margin-top:10px; font-size:15px; color:var(--fn); }
+  .summary .desc{ margin-top:10px; font-size:12.5px; color:var(--text-dim); max-width:420px; margin-left:auto; margin-right:auto; line-height:1.6;}
+  .restart-btn{
+    margin-top:22px;
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--kw);
+    color:var(--kw);
+    padding:8px 16px;
+    border-radius:4px;
+    font-size:12.5px;
+    cursor:pointer;
+  }
+  .restart-btn:hover{ background:rgba(86,156,214,0.12); }
+  .restart-btn:focus-visible{ outline:2px solid var(--focus); outline-offset:2px; }
+
+  .hidden{ display:none !important; }
+
+  @media (max-width:480px){
+    .editor{ font-size:12.5px; }
+    .option{ font-size:12.5px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <div class="titlebar">
+    <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+    <div class="tab">quiz.cpp<span class="cursor"></span></div>
+    <div class="lang-badge">C++17</div>
+  </div>
+
+  <div class="breadcrumb" id="breadcrumb">quiz.cpp &gt; <b>Q1 / 20</b></div>
+
+  <div id="quizBody">
+    <div class="editor" id="editor"></div>
+
+    <div class="panel-label">PROBLEMS (5) — pick an answer, then confirm it</div>
+    <div class="options" id="options" role="radiogroup" aria-label="Answer choices"></div>
+    <div class="explain hidden" id="explain"></div>
+
+    <div class="terminal-label">TERMINAL</div>
+    <div class="terminal" id="terminal" aria-live="polite"></div>
+    <div class="next-row">
+      <button class="prev-btn hidden" id="prevBtn">$ prev --question</button>
+      <button class="confirm-btn hidden" id="confirmBtn">$ confirm --answer</button>
+      <button class="next-btn hidden" id="nextBtn">$ next --question</button>
+    </div>
+  </div>
+
+  <div class="summary hidden" id="summary"></div>
+
+  <div class="statusbar">
+    <span id="statusLeft">Ln 1, Col 1</span>
+    <span id="statusRight">UTF-8 &nbsp;|&nbsp; Score: 0/20</span>
+  </div>
+</div>
+
+<script>
+const UB = "Undefined behavior / does not compile";
+
+const QUESTIONS = [
+{
+  code: `#include <iostream>
+int main() { std::cout << 1 + 1; }`,
+  options: ["1","11","2","2.0",UB],
+  correct: 2,
+  explain: "Just addition. Warm-up lap: 1 + 1 = 2."
+},
+{
+  code: `#include <iostream>
+int main() { std::cout << 7 / 2; }`,
+  options: ["3.5","3","4","3.0",UB],
+  correct: 1,
+  explain: "Integer division truncates toward zero: 7 / 2 = 3."
+},
+{
+  code: `#include <iostream>
+int main() { std::cout << 2 + 3 * 4; }`,
+  options: ["20","14","24","9",UB],
+  correct: 1,
+  explain: "* binds tighter than +, so this is 2 + (3*4) = 14."
+},
+{
+  code: `#include <iostream>
+int main() { char c = 'a'; std::cout << c + 1; }`,
+  options: ["b","98","a1","97",UB],
+  correct: 1,
+  explain: "c + 1 promotes char to int before adding, so you get the numeric value 98, not the letter 'b'."
+},
+{
+  code: `#include <iostream>
+int main() { std::cout << "5" + 1; }`,
+  options: ["6","51","prints an empty string","5",UB],
+  correct: 2,
+  explain: `"5" decays to const char*. +1 advances the pointer past the '5' to the null terminator — well-defined, just surprising.`
+},
+{
+  code: `int arr[5] = {10, 20, 30, 40, 50};
+int main() { std::cout << *(arr + 2); }`,
+  options: ["20","30","2","address of arr[2]",UB],
+  correct: 1,
+  explain: "*(arr + 2) is exactly arr[2] — pointer arithmetic, not multiplication."
+},
+{
+  code: `#include <iostream>
+int main() { int arr[10]; std::cout << sizeof(arr) / sizeof(arr[0]); }`,
+  options: ["40","10","4","sizeof(int*)",UB],
+  correct: 1,
+  explain: "Classic (fragile) array-length idiom — works only while arr hasn't decayed to a pointer."
+},
+{
+  code: `#include <iostream>
+int f() { static int x = 0; return ++x; }
+int main() { std::cout << f() << f() << f(); }`,
+  options: ["000","123","111","333",UB],
+  correct: 1,
+  explain: "static locals persist and initialize only once across calls, incrementing each time."
+},
+{
+  code: `#include <iostream>
+void f(int) { std::cout << "int"; }
+void f(double) { std::cout << "double"; }
+int main() { f('a'); }`,
+  options: ["int","double","char","float",UB],
+  correct: 0,
+  explain: "char -> int is an integral promotion; char -> double is a conversion. Promotions win overload resolution."
+},
+{
+  code: `#include <iostream>
+int main() { std::cout << (5 & 3 == 1); }`,
+  options: ["0","1","5","true",UB],
+  correct: 0,
+  explain: "== binds tighter than &, so this is 5 & (3==1) = 5 & 0 = 0."
+},
+{
+  code: `#include <iostream>
+int main() {
+    int x = 5;
+    std::cout << x++ + ++x;
+}`,
+  options: ["12","13","11","10",UB],
+  correct: 4,
+  explain: "Two unsequenced modifications of x with no sequence point between them is UB — any hand-computed answer isn't guaranteed."
+},
+{
+  code: `#include <iostream>
+int main() {
+    int x = 10;
+    auto f = [x]() { return x; };
+    x = 20;
+    std::cout << f();
+}`,
+  options: ["10","20","5","garbage value",UB],
+  correct: 0,
+  explain: "[x] captures by value at creation time; later changes to x don't affect the captured copy."
+},
+{
+  code: `#include <iostream>
+#include <utility>
+int main() {
+    int x = 5;
+    int y = std::move(x);
+    std::cout << x << y;
+}`,
+  options: ["05","55","5 (x is now empty)","50",UB],
+  correct: 1,
+  explain: "std::move is just a cast to rvalue reference. For a scalar like int, 'moving' is a plain copy — x is untouched."
+},
+{
+  code: `#include <iostream>
+#include <climits>
+int main() {
+    int x = INT_MAX;
+    x = x + 1;
+    std::cout << x;
+}`,
+  options: ["A compile error","0","INT_MAX again","INT_MIN, guaranteed by the standard",UB],
+  correct: 4,
+  explain: "Signed integer overflow is UB by the standard. Most two's-complement machines wrap to INT_MIN in practice, but that's an implementation detail, not a guarantee."
+},
+{
+  code: `#include <iostream>
+struct Base { virtual void print() { std::cout << "Base"; } };
+struct Derived : Base { void print() override { std::cout << "Derived"; } };
+void show(Base b) { b.print(); }
+int main() { Derived d; show(d); }`,
+  options: ["Base","Derived","BaseDerived","neither, blank output",UB],
+  correct: 0,
+  explain: "show takes Base by value, so d is sliced down to a Base object on copy — virtual dispatch can't save you from slicing."
+},
+{
+  code: `#include <iostream>
+struct Base {
+    virtual void f(int x = 1) { std::cout << x; }
+};
+struct Derived : Base {
+    void f(int x = 2) override { std::cout << x; }
+};
+int main() {
+    Base* b = new Derived();
+    b->f();
+}`,
+  options: ["2","1","12","21",UB],
+  correct: 1,
+  explain: "Virtual dispatch picks Derived::f's body at runtime, but default arguments bind statically to the pointer's declared type (Base*) — so x = 1."
+},
+{
+  code: `#include <iostream>
+template<int N> struct Fact { static constexpr int value = N * Fact<N - 1>::value; };
+template<> struct Fact<0> { static constexpr int value = 1; };
+int main() { std::cout << Fact<5>::value; }`,
+  options: ["15","120","5","24",UB],
+  correct: 1,
+  explain: "Compile-time recursive factorial via template specialization. Fact<0> is the base case that stops instantiation."
+},
+{
+  code: `#include <iostream>
+int f(int x) { std::cout << x; return x; }
+int main() { int a = f(1) + f(2); }`,
+  options: ['Always prints "12"','Always prints "21"','Unspecified — could be "12" or "21"','Prints "2112"',UB],
+  correct: 2,
+  explain: "The order in which operands of + (and function arguments) are evaluated is unspecified in C++. Both orders are valid conforming output — but this is unspecified behavior, a well-defined-if-unpredictable outcome, not UB."
+},
+{
+  code: `int a[] = { 1, 2, 3, 4 };
+
+int main() {
+    auto* b = a;
+    auto c = ++*b;
+    return *a + c;
+}`,
+  options: ["Prints 4","Prints 8","Prints nothing, returns exit code 4","Prints nothing, returns exit code 8",UB],
+  correct: 2,
+  explain: "There's no std::cout anywhere — nothing is printed. ++*b bumps a[0] to 2 (c=2); *a is now 2 too, so return *a + c returns 2+2=4 as the exit code."
+},
+{
+  code: `#include <iostream>
+struct Timer { Timer() { std::cout << "T"; } };
+int main() {
+    Timer t();
+    std::cout << "M";
+}`,
+  options: ["TM","M","T","TMT",UB],
+  correct: 1,
+  explain: `Timer t(); parses as a FUNCTION declaration (returns Timer, takes no args), not an object — the "most vexing parse". No Timer is ever constructed, so "T" never prints.`
+}
+];
+
+const KEYWORDS = ["int","char","double","float","void","bool","auto","struct","class","public","private",
+"protected","template","typename","static","virtual","override","return","const","constexpr","new","delete",
+"using","namespace","if","else","for","while","do","switch","case","break","continue","sizeof","true","false","nullptr"];
+
+function escapeHtml(s){
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function highlightCpp(rawCode){
+  const escaped = escapeHtml(rawCode);
+  const kwPattern = KEYWORDS.join("|");
+  const pattern = new RegExp(
+    '(#\\s*include\\s*(?:&lt;[^&]+&gt;|"[^"]+"))' +               // preprocessor
+    '|("(?:[^"\\\\]|\\\\.)*")' +                                    // string
+    "|('(?:[^'\\\\]|\\\\.)*')" +                                    // char
+    '|(\\b\\d+\\b)' +                                               // number
+    '|(\\b(?:' + kwPattern + ')\\b)' +                              // keyword
+    '|(\\b[A-Za-z_]\\w*(?=\\s*\\())'                                // function call
+  , 'g');
+
+  return escaped.replace(pattern, (m, pp, str, chr, num, kw, fn) => {
+    if (pp)  return '<span class="tok-pp">' + pp + '</span>';
+    if (str) return '<span class="tok-str">' + str + '</span>';
+    if (chr) return '<span class="tok-str">' + chr + '</span>';
+    if (num) return '<span class="tok-num">' + num + '</span>';
+    if (kw)  return '<span class="tok-kw">' + kw + '</span>';
+    if (fn)  return '<span class="tok-fn">' + fn + '</span>';
+    return m;
+  });
+}
+
+let current = 0;
+let answers = new Array(QUESTIONS.length).fill(null);
+
+const editorEl = document.getElementById('editor');
+const optionsEl = document.getElementById('options');
+const explainEl = document.getElementById('explain');
+const terminalEl = document.getElementById('terminal');
+const nextBtn = document.getElementById('nextBtn');
+const prevBtn = document.getElementById('prevBtn');
+const confirmBtn = document.getElementById('confirmBtn');
+const breadcrumbEl = document.getElementById('breadcrumb');
+const statusRight = document.getElementById('statusRight');
+const statusLeft = document.getElementById('statusLeft');
+const quizBody = document.getElementById('quizBody');
+const summaryEl = document.getElementById('summary');
+
+let pending = null;
+
+function termLine(text, cls){
+  const div = document.createElement('div');
+  div.className = 'term-line' + (cls ? ' ' + cls : '');
+  div.textContent = text;
+  terminalEl.appendChild(div);
+  terminalEl.scrollTop = terminalEl.scrollHeight;
+}
+
+function computeScore(){
+  return answers.reduce((sum, ans, i) => sum + (ans === QUESTIONS[i].correct ? 1 : 0), 0);
+}
+
+function renderQuestion(){
+  pending = null;
+  const q = QUESTIONS[current];
+  breadcrumbEl.innerHTML = 'quiz.cpp &gt; <b>Q' + (current+1) + ' / ' + QUESTIONS.length + '</b>';
+  statusLeft.textContent = 'Ln 1, Col 1';
+
+  const highlighted = highlightCpp(q.code);
+  const lines = highlighted.split('\n');
+  editorEl.innerHTML = lines.map((line, i) =>
+    '<div class="line"><span class="line-no">' + (i+1) + '</span><span>' + line + '</span></div>'
+  ).join('');
+
+  optionsEl.innerHTML = '';
+  const letters = ['A','B','C','D','E'];
+  q.options.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'option';
+    btn.setAttribute('role','radio');
+    btn.setAttribute('aria-checked','false');
+    btn.innerHTML = '<span class="marker">' + letters[idx] + '</span><span>' + escapeHtml(opt) + '</span>';
+    btn.addEventListener('click', () => selectPending(idx));
+    optionsEl.appendChild(btn);
+  });
+
+  explainEl.classList.add('hidden');
+  explainEl.textContent = '';
+  nextBtn.classList.add('hidden');
+  confirmBtn.classList.add('hidden');
+  terminalEl.innerHTML = '';
+  termLine('$ g++ -std=c++17 quiz.cpp -o quiz && ./quiz', null);
+
+  prevBtn.classList.toggle('hidden', current === 0);
+
+  const stored = answers[current];
+  if (stored !== null){
+    applyAnswerDisplay(stored);
+  }
+
+  updateStatus();
+}
+
+function applyAnswerDisplay(idx){
+  const q = QUESTIONS[current];
+  const opts = optionsEl.querySelectorAll('.option');
+  opts.forEach(o => o.disabled = true);
+
+  if (idx === q.correct){
+    opts[idx].classList.add('correct');
+    termLine('>> Correct output. 0 errors, 0 warnings.', 'ok');
+  } else {
+    opts[idx].classList.add('wrong');
+    opts[q.correct].classList.add('correct');
+    termLine('>> error: expected "' + q.options[q.correct] + '", got "' + q.options[idx] + '"', 'err');
+  }
+
+  explainEl.textContent = '// ' + q.explain;
+  explainEl.classList.remove('hidden');
+  nextBtn.classList.remove('hidden');
+  nextBtn.textContent = current === QUESTIONS.length - 1 ? '$ ./quiz --summary' : '$ next --question ' + (current + 2);
+}
+
+function selectPending(idx){
+  if (answers[current] !== null) return;
+  pending = idx;
+  const opts = optionsEl.querySelectorAll('.option');
+  opts.forEach((o, i) => {
+    o.classList.toggle('selected', i === idx);
+    o.setAttribute('aria-checked', i === idx ? 'true' : 'false');
+  });
+  const letters = ['A','B','C','D','E'];
+  confirmBtn.textContent = '$ confirm --answer ' + letters[idx];
+  confirmBtn.classList.remove('hidden');
+  confirmBtn.focus();
+}
+
+function confirmAnswer(){
+  if (pending === null || answers[current] !== null) return;
+  answers[current] = pending;
+  confirmBtn.classList.add('hidden');
+  const opts = optionsEl.querySelectorAll('.option');
+  opts.forEach(o => o.classList.remove('selected'));
+  applyAnswerDisplay(pending);
+  nextBtn.focus();
+  updateStatus();
+}
+
+function updateStatus(){
+  statusRight.textContent = 'UTF-8  |  Score: ' + computeScore() + '/' + QUESTIONS.length;
+}
+
+function nextQuestion(){
+  current++;
+  if (current >= QUESTIONS.length){
+    showSummary();
+  } else {
+    renderQuestion();
+  }
+}
+
+function prevQuestion(){
+  if (current === 0) return;
+  current--;
+  renderQuestion();
+}
+
+function rankFor(pct){
+  if (pct >= 90) return ["ZERO WARNINGS — CERTIFIED HUMAN COMPILER", "You still parse this stuff faster than clang. AI hasn't touched your grey matter yet."];
+  if (pct >= 70) return ["COMPILES CLEAN, MINOR UB", "Solid instincts, a couple of gaps where the autocomplete has been doing the thinking for you."];
+  if (pct >= 45) return ["UNDEFINED BEHAVIOR (WORKS ON MY MACHINE)", "You get the vibe of C++ right but the standard would like a word."];
+  return ["SEGMENTATION FAULT (CORE DUMPED)", "Time to actually open a compiler again instead of asking an assistant what it prints."];
+}
+
+function showSummary(){
+  quizBody.classList.add('hidden');
+  const score = computeScore();
+  const pct = Math.round((score / QUESTIONS.length) * 100);
+  const [rank, desc] = rankFor(pct);
+  summaryEl.innerHTML =
+    '<div class="prompt-line">$ ./quiz --summary</div>' +
+    '<div class="score">' + score + ' / ' + QUESTIONS.length + '</div>' +
+    '<div class="rank">' + rank + '</div>' +
+    '<div class="desc">' + desc + '</div>' +
+    '<button class="restart-btn" id="reviewBtn" style="margin-right:10px;">$ ./quiz --review</button>' +
+    '<button class="restart-btn" id="restartBtn">$ ./quiz --restart</button>';
+  summaryEl.classList.remove('hidden');
+  document.getElementById('restartBtn').addEventListener('click', restart);
+  document.getElementById('reviewBtn').addEventListener('click', () => {
+    current = QUESTIONS.length - 1;
+    summaryEl.classList.add('hidden');
+    quizBody.classList.remove('hidden');
+    renderQuestion();
+  });
+  statusRight.textContent = 'UTF-8  |  Score: ' + score + '/' + QUESTIONS.length + ' (' + pct + '%)';
+  breadcrumbEl.innerHTML = 'quiz.cpp &gt; <b>build summary</b>';
+}
+
+function restart(){
+  current = 0; answers = new Array(QUESTIONS.length).fill(null);
+  quizBody.classList.remove('hidden');
+  summaryEl.classList.add('hidden');
+  renderQuestion();
+}
+
+nextBtn.addEventListener('click', nextQuestion);
+prevBtn.addEventListener('click', prevQuestion);
+confirmBtn.addEventListener('click', confirmAnswer);
+
+document.addEventListener('keydown', (e) => {
+  if (quizBody.classList.contains('hidden')) return;
+  if (answers[current] === null && ['1','2','3','4','5'].includes(e.key)){
+    selectPending(parseInt(e.key,10) - 1);
+  } else if (answers[current] === null && pending !== null && (e.key === 'Enter' || e.key === ' ')){
+    e.preventDefault();
+    confirmAnswer();
+  } else if (answers[current] !== null && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight')){
+    e.preventDefault();
+    nextQuestion();
+  } else if (e.key === 'ArrowLeft'){
+    e.preventDefault();
+    prevQuestion();
+  }
+});
+
+
+renderQuestion();
+</script>
+
+</body>
+</html>
